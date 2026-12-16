@@ -7,6 +7,7 @@ import { loadSpaceDetails } from '../../../lib/spaceDetails';
 import { classesOverlapping, classesOverlappingSlots, listForMessage } from '../../../lib/classConflicts';
 import { queueStaffChange } from '../../../lib/changeRequests';
 import { fetchAll } from '../../../lib/fetchAll';
+import { notifyCulturalCentre, culturalCentreChangeEmail } from '../../../lib/culturalCentreNotify';
 
 // The dashboard shows back-to-back 30-min slot rows of the same booking as
 // ONE entry, so Remove and Reschedule act on all of that entry's rows
@@ -84,6 +85,10 @@ export default async function handler(req, res) {
         user, action: 'delete', entity_type: 'booking',
         summary: `Cancelled booking for ${describe(existing)}`,
       });
+      await notifyCulturalCentre({
+        roomIds: existing.map(r => r.room_id),
+        ...culturalCentreChangeEmail({ subject: `Booking cancelled: ${roomName(existing[0].room_id)} on ${existing[0].date}`, summary: `Cancelled booking for ${describe(existing)}`, user, adminUrl: `https://${req.headers.host}/admin` }),
+      });
     }
 
     return res.status(200).json({ ok: true });
@@ -137,9 +142,11 @@ export default async function handler(req, res) {
     }
 
     if (existing && existing.length > 0 && data && data.length > 0) {
-      await logActivity({
-        user, action: 'update', entity_type: 'booking',
-        summary: `Rescheduled booking for ${describe(existing)} \u2192 ${roomName(data[0].room_id)}, ${data[0].date} ${slotsLabel(data.map(r => r.hour * 60 + (r.minute || 0)))}`,
+      const summary = `Rescheduled booking for ${describe(existing)} \u2192 ${roomName(data[0].room_id)}, ${data[0].date} ${slotsLabel(data.map(r => r.hour * 60 + (r.minute || 0)))}`;
+      await logActivity({ user, action: 'update', entity_type: 'booking', summary });
+      await notifyCulturalCentre({
+        roomIds: [...existing.map(r => r.room_id), data[0].room_id],
+        ...culturalCentreChangeEmail({ subject: `Booking moved: ${existing[0].student_name}`, summary, user, adminUrl: `https://${req.headers.host}/admin` }),
       });
     }
 
@@ -192,6 +199,11 @@ export default async function handler(req, res) {
 
     if (existing) {
       const updated = data[0];
+      const movedSummary = `Rescheduled booking for ${existing.student_name} \u2014 from ${roomName(existing.room_id)}, ${existing.date} ${minutesToLabel(existing.hour * 60 + (existing.minute || 0))} to ${roomName(updated.room_id)}, ${updated.date} ${minutesToLabel(updated.hour * 60 + (updated.minute || 0))}`;
+      await notifyCulturalCentre({
+        roomIds: [existing.room_id, updated.room_id],
+        ...culturalCentreChangeEmail({ subject: `Booking moved: ${existing.student_name}`, summary: movedSummary, user, adminUrl: `https://${req.headers.host}/admin` }),
+      });
       await logActivity({
         user, action: 'update', entity_type: 'booking',
         summary: `Rescheduled booking for ${existing.student_name} \u2014 from ${roomName(existing.room_id)}, ${existing.date} ${minutesToLabel(existing.hour * 60 + (existing.minute || 0))} to ${roomName(updated.room_id)}, ${updated.date} ${minutesToLabel(updated.hour * 60 + (updated.minute || 0))}`,
