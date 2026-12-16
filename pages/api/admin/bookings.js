@@ -1,4 +1,4 @@
-import { getAdminUser, isAdmin, isTeacher } from '../../../lib/adminAuth';
+import { getAdminUser, isAdmin, isTeacher, isCCManager, inCulturalCentre } from '../../../lib/adminAuth';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { logActivity } from '../../../lib/activityLog';
 import { roomName, minutesToLabel, BOOKABLE_ROOMS } from '../../../lib/schedule';
@@ -47,7 +47,8 @@ export default async function handler(req, res) {
         .limit(1000);
 
       if (error) return res.status(500).json({ error: error.message });
-      return res.status(200).json({ bookings: data, truncated: data.length === 1000 });
+      const rows = isCCManager(user) ? data.filter(b => inCulturalCentre(b.room_id)) : data;
+      return res.status(200).json({ bookings: rows, truncated: data.length === 1000 });
     }
 
     if (!from || !to) {
@@ -64,8 +65,11 @@ export default async function handler(req, res) {
       .order('date').order('hour').order('id'));
 
     if (error) return res.status(500).json({ error: error.message });
-    return res.status(200).json({ bookings: data });
+    // A Cultural Center manager only sees the Cultural Center's bookings.
+    return res.status(200).json({ bookings: isCCManager(user) ? data.filter(b => inCulturalCentre(b.room_id)) : data });
   }
+
+  if (isCCManager(user)) return res.status(403).json({ error: 'Cultural Center managers can approve requests but not change bookings.' });
 
   // Staff: reschedule / cancel becomes a request an admin approves.
   if (user.role === 'staff') return queueStaffChange(req, res, user, 'bookings');

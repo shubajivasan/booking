@@ -1,4 +1,4 @@
-import { getAdminUser, isAdmin, isTeacher, teachesBlock } from '../../../lib/adminAuth';
+import { getAdminUser, isAdmin, isTeacher, teachesBlock, isCCManager, inCulturalCentre } from '../../../lib/adminAuth';
 import { isStaffAuthenticated } from '../../../lib/staffAuth';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { logActivity } from '../../../lib/activityLog';
@@ -43,8 +43,12 @@ export default async function handler(req, res) {
     if (error) return res.status(500).json({ error: error.message });
     // A teacher only ever receives their own classes.
     if (isTeacher(user)) return res.status(200).json({ blocks: data.filter(b => teachesBlock(user, b)) });
+    // A Cultural Center manager only sees the Cultural Center's classes.
+    if (isCCManager(user)) return res.status(200).json({ blocks: data.filter(b => inCulturalCentre(b.room_id)) });
     return res.status(200).json({ blocks: data });
   }
+
+  if (isCCManager(user)) return res.status(403).json({ error: 'Cultural Center managers can view classes but not change them.' });
 
   // Teachers: the only change they can make is asking to rename the batch of
   // one of their own classes. It becomes a change request for an admin.
