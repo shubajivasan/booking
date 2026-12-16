@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../../lib/supabaseAdmin';
 import { sendAdminNotification, sendStudentConfirmation } from '../../lib/sendAdminNotification';
+import { notifyCulturalCentre } from '../../lib/culturalCentreNotify';
 import { sendWhatsAppNotification } from '../../lib/sendWhatsAppNotification';
 import { roomName, requiresApproval } from '../../lib/schedule';
 import { slotsLabel, adminEmail, studentConfirmedEmail, studentRequestReceivedEmail } from '../../lib/bookingEmails';
@@ -89,6 +90,8 @@ export default async function handler(req, res) {
   // leave the student stuck on "Confirming…".
   const notifications = Promise.allSettled([
     sendAdminNotification(adminEmail({ ...details, needsApproval, adminUrl })),
+    // Cultural Center bookings also go to the Cultural Center's inbox.
+    notifyCulturalCentre({ roomIds: [roomId], ...adminEmail({ ...details, needsApproval, adminUrl }) }),
     sendStudentConfirmation({
       to: email,
       ...(needsApproval ? studentRequestReceivedEmail(details) : studentConfirmedEmail(details)),

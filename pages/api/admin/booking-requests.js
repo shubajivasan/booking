@@ -6,6 +6,7 @@ import { loadClassesOnDate } from '../../../lib/classOccurrences';
 import { sendStudentConfirmation } from '../../../lib/sendAdminNotification';
 import { slotsLabel, studentConfirmedEmail, studentRejectedEmail } from '../../../lib/bookingEmails';
 import { loadSpaceDetails } from '../../../lib/spaceDetails';
+import { notifyCulturalCentre, culturalCentreChangeEmail } from '../../../lib/culturalCentreNotify';
 
 // Booking requests for management-allocated rooms (APPROVAL_ROOMS in
 // lib/schedule.js). Admin and super_admin only — staff can't touch bookings.
@@ -110,6 +111,7 @@ export default async function handler(req, res) {
     const withChanges = action === 'approve' && changes;
     let data;
     let originalLabel = '';
+    let originalRooms = [];
 
     if (withChanges) {
       const parsed = slotsFromChanges(changes);
@@ -120,6 +122,7 @@ export default async function handler(req, res) {
       if (!original || original.length === 0) {
         return res.status(409).json({ error: 'This request has already been handled by someone else. Refresh to see the latest.' });
       }
+      originalRooms = original.map(r => r.room_id);
       originalLabel = `${roomName(original[0].room_id)}, ${original[0].date} ${slotsLabel(original.map(r => r.hour * 60 + (r.minute || 0)))}`;
 
       if (!force) {
@@ -182,13 +185,21 @@ export default async function handler(req, res) {
         : studentRejectedEmail({ ...details, reason: cleanReason })),
     });
 
+    const summary = withChanges
+      ? `Approved booking request for ${first.student_name} with changes \u2014 from ${originalLabel} to ${roomName(first.room_id)}, ${first.date} ${details.hoursLabel}`
+      : `${action === 'approve' ? 'Approved' : 'Rejected'} booking request for ${first.student_name} \u2014 ${roomName(first.room_id)}, ${first.date} ${details.hoursLabel}${cleanReason ? ` (reason: ${cleanReason})` : ''}`;
     await logActivity({
       user,
       action: action === 'approve' ? 'update' : 'delete',
       entity_type: 'booking',
-      summary: withChanges
-        ? `Approved booking request for ${first.student_name} with changes \u2014 from ${originalLabel} to ${roomName(first.room_id)}, ${first.date} ${details.hoursLabel}`
-        : `${action === 'approve' ? 'Approved' : 'Rejected'} booking request for ${first.student_name} \u2014 ${roomName(first.room_id)}, ${first.date} ${details.hoursLabel}${cleanReason ? ` (reason: ${cleanReason})` : ''}`,
+      summary,
+    });
+    await notifyCulturalCentre({
+      roomIds: [...originalRooms, ...data.map(r => r.room_id)],
+      ...culturalCentreChangeEmail({
+        subject: `Booking request ${action === 'approve' ? 'approved' : 'rejected'}: ${roomName(first.room_id)} on ${first.date}`,
+        summary, user, adminUrl: `https://${req.headers.host}/admin`,
+      }),
     });
 
     return res.status(200).json({ ok: true, updated: data.length });
