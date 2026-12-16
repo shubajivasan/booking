@@ -1,4 +1,4 @@
-import { getAdminUser, isAdmin } from '../../../lib/adminAuth';
+import { getAdminUser, isAdmin, isCCManager, inCulturalCentre } from '../../../lib/adminAuth';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { logActivity } from '../../../lib/activityLog';
 import { roomName, BOOKABLE_ROOMS, slotOverlapsBlock, timeToMinutes, minutesToLabel } from '../../../lib/schedule';
@@ -69,7 +69,9 @@ export default async function handler(req, res) {
   await loadSpaceDetails(); // names a super admin changed in the Spaces tab
   const user = await getAdminUser(req);
   if (!user) return res.status(401).json({ error: 'Sign in to view booking requests.' });
-  if (!isAdmin(user)) return res.status(403).json({ error: 'Only an admin can review booking requests.' });
+  // Cultural Center managers review only Cultural Center requests.
+  const ccOnly = isCCManager(user);
+  if (!isAdmin(user) && !ccOnly) return res.status(403).json({ error: 'Only an admin can review booking requests.' });
 
   if (req.method === 'GET') {
     const { data, error } = await supabaseAdmin
@@ -83,7 +85,7 @@ export default async function handler(req, res) {
     // Flag requests that overlap a regular class in the same room that day
     // (one-off moves/cancellations applied). Other bookings can't overlap:
     // a pending request already holds its slot.
-    const requests = groupRequests(data);
+    const requests = groupRequests(ccOnly ? data.filter(b => inCulturalCentre(b.room_id)) : data);
     const cache = new Map();
     for (const r of requests) {
       const key = `${r.date}|${r.room_id}`;
@@ -109,6 +111,15 @@ export default async function handler(req, res) {
 
     const safeIds = ids.filter(id => typeof id === 'string').slice(0, 100);
     const withChanges = action === 'approve' && changes;
+    if (ccOnly) {
+      const { data: rows } = await supabaseAdmin.from('bookings').select('room_id').in('id', safeIds);
+      if (!rows || rows.length === 0 || !rows.every(r => inCulturalCentre(r.room_id))) {
+        return res.status(403).json({ error: 'You can only review requests for the Ajivasan Cultural Center.' });
+      }
+      if (withChanges && !inCulturalCentre(changes.room_id)) {
+        return res.status(403).json({ error: 'The new timing must stay in the Cultural Center (Cube, Jam Pad, Stage 1, Stage 2 or the whole hall).' });
+      }
+    }
     let data;
     let originalLabel = '';
     let originalRooms = [];

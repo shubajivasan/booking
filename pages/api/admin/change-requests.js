@@ -1,4 +1,4 @@
-import { getAdminUser, isAdmin as isAdminRole } from '../../../lib/adminAuth';
+import { getAdminUser, isAdmin as isAdminRole, isCCManager } from '../../../lib/adminAuth';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { logActivity } from '../../../lib/activityLog';
 import { sendStudentConfirmation } from '../../../lib/sendAdminNotification';
@@ -55,6 +55,12 @@ export default async function handler(req, res) {
   const user = await getAdminUser(req);
   if (!user) return res.status(401).json({ error: 'Sign in first.' });
   const isAdmin = isAdminRole(user);
+
+  // Cultural Center managers have no change requests (they can't edit classes or bookings).
+  if (isCCManager(user)) {
+    if (req.method === 'GET') return res.status(200).json({ pending: [], mine: [] });
+    return res.status(403).json({ error: 'Cultural Center managers can\u2019t review change requests.' });
+  }
 
   if (req.method === 'GET') {
     const pendingRes = await supabaseAdmin.from('change_requests').select('*').eq('status', 'pending').order('created_at', { ascending: true }).limit(500);

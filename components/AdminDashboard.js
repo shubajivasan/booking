@@ -361,7 +361,11 @@ export default function AdminDashboard() {
   const canManageStaff = Boolean(currentUser) && currentUser.role === 'super_admin';
   const isStaff = Boolean(currentUser) && currentUser.role === 'staff'; // changes go to an admin for approval
   const isTeacher = Boolean(currentUser) && currentUser.role === 'teacher'; // sees only their own classes
-  const roleLabel = role => (role === 'super_admin' ? 'Super admin' : role === 'admin' ? 'Admin' : role === 'teacher' ? 'Teacher' : 'Staff');
+  // Cultural Center manager: sees only the Cultural Center and approves its
+  // booking requests (the server sends only Cultural Center data).
+  const isCC = Boolean(currentUser) && currentUser.role === 'cc_manager';
+  const canReviewRequests = canManage || isCC;
+  const roleLabel = role => (role === 'super_admin' ? 'Super admin' : role === 'admin' ? 'Admin' : role === 'teacher' ? 'Teacher' : role === 'cc_manager' ? 'Cultural Center manager' : 'Staff');
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [allBlocks, setAllBlocks] = useState([]); // all recurring_blocks, fetched once
   const [clashIncludeOnline, setClashIncludeOnline] = useState(false);
@@ -770,12 +774,12 @@ export default function AdminDashboard() {
   // badge), again whenever the tab is opened, and every 2 minutes so a new
   // request shows up without a page refresh.
   useEffect(() => {
-    if (!canManage) return;
+    if (!canReviewRequests) return;
     fetchRequests();
     const timer = setInterval(fetchRequests, 120000);
     return () => clearInterval(timer);
-  }, [canManage]);
-  useEffect(() => { if (view === 'requests' && canManage) fetchRequests(); }, [view]);
+  }, [canReviewRequests]);
+  useEffect(() => { if (view === 'requests' && canReviewRequests) fetchRequests(); }, [view]);
 
   // Inline "Edit timing" form for one request at a time.
   const [editingRequestKey, setEditingRequestKey] = useState(null);
@@ -1133,6 +1137,7 @@ export default function AdminDashboard() {
                             <option value="staff">Staff</option>
                             <option value="admin">Admin</option>
                             <option value="teacher">Teacher</option>
+                            <option value="cc_manager">Cultural Center manager</option>
                           </select>
                           {editingAccess.role === 'teacher' && (
                             <MultiSelectFilter allLabel="Pick teacher names" noun="names" options={teacherOptions} selected={editingAccess.teacher_names} onChange={v => setEditingAccess({ ...editingAccess, teacher_names: v })} />
@@ -1640,7 +1645,7 @@ export default function AdminDashboard() {
               <button className="cta ghost sched-remove" onClick={() => requestRename(e)} title="Ask an admin to rename this batch">Rename batch</button>
             </div>
           )}
-          {currentUser && !isTeacher && (
+          {currentUser && !isTeacher && !isCC && (
             <div style={{ display: 'flex', gap: 6 }}>
               {ex ? (
                 <>
@@ -1676,7 +1681,7 @@ export default function AdminDashboard() {
         <span className="sched-title">{e.studentName}{e.purpose ? ` — ${e.purpose}` : ''}</span>
         <span className="sched-tag sched-tag-booking">Booking</span>
         {(e.ids || [e.id]).some(x => pendingBookingIds.has(String(x))) && <span className="sched-tag sched-tag-pending" title="A staff member asked for a change; waiting for an admin">Change requested</span>}
-        {currentUser && !isTeacher && (
+        {currentUser && !isTeacher && !isCC && (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {canManage && (
               <>
@@ -1737,12 +1742,12 @@ export default function AdminDashboard() {
           {currentUser && (
             <button className={view === 'requests' ? 'active' : ''} onClick={() => setView('requests')}>
               Requests
-              {(canManage ? requests.length + changeReqs.pending.length : changeReqs.mine.filter(x => x.status === 'pending').length) > 0 && (
-                <span className="tab-badge">{canManage ? requests.length + changeReqs.pending.length : changeReqs.mine.filter(x => x.status === 'pending').length}</span>
+              {(canManage ? requests.length + changeReqs.pending.length : isCC ? requests.length : changeReqs.mine.filter(x => x.status === 'pending').length) > 0 && (
+                <span className="tab-badge">{canManage ? requests.length + changeReqs.pending.length : isCC ? requests.length : changeReqs.mine.filter(x => x.status === 'pending').length}</span>
               )}
             </button>
           )}
-          {!isTeacher && <button className={view === 'assistant' ? 'active' : ''} onClick={() => setView('assistant')}>Assistant</button>}
+          {!isTeacher && !isCC && <button className={view === 'assistant' ? 'active' : ''} onClick={() => setView('assistant')}>Assistant</button>}
           {canManage && (
             <button className={view === 'clashes' ? 'active' : ''} onClick={() => setView('clashes')}>
               Clash check
@@ -1770,13 +1775,19 @@ export default function AdminDashboard() {
 
       <main>
         {notice && <div className="toast-notice" role="status">{notice}</div>}
+        {isCC && (
+          <div className="panel teacher-banner">
+            <b>Ajivasan Cultural Center</b> &middot; Cube, Jam Pad, Stage 1, Stage 2 and the whole hall
+            <br /><span>You see this space&rsquo;s classes and bookings, and approve or reject its booking requests in the <b>Requests</b> tab. Other changes: please contact an admin.</span>
+          </div>
+        )}
         {isTeacher && (
           <div className="panel teacher-banner">
             <b>Your classes</b> &middot; {(currentUser.teacher_names || []).length ? currentUser.teacher_names.join(', ') : 'no teacher name linked to your account yet \u2014 ask the admin'}
             <br /><span>You can ask to rename a batch with <b>Rename batch</b>; an admin approves it before it changes. Other changes: please contact the academy.</span>
           </div>
         )}
-        {!['reports', 'staff', 'teachers', 'spaces'].includes(view) && !isTeacher && (
+        {!['reports', 'staff', 'teachers', 'spaces'].includes(view) && !isTeacher && !isCC && (
         <div className="panel no-print filter-bar" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <details className="room-multiselect">
             <summary className={filterRooms.length ? 'has-selection' : ''}>
@@ -1837,7 +1848,7 @@ export default function AdminDashboard() {
         </div>
         )}
 
-        {showAddForm && !['reports', 'staff', 'teachers', 'spaces'].includes(view) && !isTeacher && (
+        {showAddForm && !['reports', 'staff', 'teachers', 'spaces'].includes(view) && !isTeacher && !isCC && (
           <form className="panel" onSubmit={handleAddClass}>
             <h3>{convertingBooking ? 'Convert booking to regular class' : 'New regular class'}</h3>
             {convertingBooking && (
@@ -2130,7 +2141,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {view === 'requests' && currentUser && (
+        {view === 'requests' && currentUser && !isCC && (
           <div className="panel">
             <h3>{canManage ? 'Staff change requests' : 'My change requests'}</h3>
             <p style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: -6 }}>
@@ -2193,16 +2204,16 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {view === 'requests' && canManage && (
+        {view === 'requests' && canReviewRequests && (
           <div className="panel">
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
-              <h3 style={{ margin: 0 }}>Booking requests</h3>
+              <h3 style={{ margin: 0 }}>{isCC ? 'Cultural Center booking requests' : 'Booking requests'}</h3>
               <button className="cta ghost" style={{ marginLeft: 'auto' }} onClick={fetchRequests} disabled={requestsLoading}>
                 {requestsLoading ? 'Refreshing\u2026' : 'Refresh'}
               </button>
             </div>
             <p style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 0 }}>
-              Requests for Room No 9, Room No 10, Studio D and AAPA Hall wait here until approved. A pending request holds its slot so nobody else can request the same time, but it doesn&rsquo;t appear on the schedule views until it&rsquo;s approved. Rejecting frees the slot again. The student is emailed either way.
+              {isCC ? 'Requests for Cube, Jam Pad, Stage 1, Stage 2 and the whole hall wait here until approved.' : 'Requests for Room No 9, Room No 10, Studio D and the Cultural Center wait here until approved.'} A pending request holds its slot so nobody else can request the same time, but it doesn&rsquo;t appear on the schedule views until it&rsquo;s approved. Rejecting frees the slot again. The student is emailed either way.
             </p>
             {requestsLoading && requests.length === 0 ? (
               <p style={{ color: 'var(--ink-soft)' }}>Loading&hellip;</p>
@@ -2250,7 +2261,7 @@ export default function AdminDashboard() {
                             <label>
                               Room
                               <select value={requestEdit.room_id} onChange={e => setRequestEdit({ ...requestEdit, room_id: e.target.value })}>
-                                {BOOKABLE_ROOMS.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
+                                {BOOKABLE_ROOMS.filter(room => !isCC || hallParts(room.id)).map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
                               </select>
                             </label>
                             <label>
@@ -2674,6 +2685,7 @@ export default function AdminDashboard() {
                         <option value="staff">Staff</option>
                         <option value="admin">Admin</option>
                         <option value="teacher">Teacher (then set names below)</option>
+                        <option value="cc_manager">Cultural Center manager</option>
                       </select>
                       <button className="cta" disabled={accessBusyId === r.id} onClick={() => handleAccessRequest(r, 'approve')}>
                         {accessBusyId === r.id ? 'Saving\u2026' : 'Approve'}
@@ -2718,6 +2730,7 @@ export default function AdminDashboard() {
                     <option value="staff">Staff — can only add a regular class</option>
                     <option value="admin">Admin — can edit/remove classes and bookings</option>
                     {view === 'teachers' && <option value="teacher">Teacher — sees only their own classes</option>}
+                    {view !== 'teachers' && <option value="cc_manager">Cultural Center manager — sees the Cultural Center only, approves its booking requests</option>}
                   </select>
                 </div>
               </div>

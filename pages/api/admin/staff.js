@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { hashPassword } from '../../../lib/passwordHash';
 import { logActivity } from '../../../lib/activityLog';
 
-const VALID_ROLES = ['admin', 'staff', 'teacher'];
+const VALID_ROLES = ['admin', 'staff', 'teacher', 'cc_manager'];
 
 // Teacher accounts list the teacher name(s) they cover, as in the schedule.
 function cleanNames(v) {
